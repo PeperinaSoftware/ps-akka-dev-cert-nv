@@ -1,6 +1,7 @@
 package io.example.api;
 
-import java.util.Collections;
+import java.time.LocalDateTime;
+import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,7 +16,12 @@ import akka.javasdk.client.ComponentClient;
 import akka.javasdk.http.AbstractHttpEndpoint;
 import akka.javasdk.http.HttpException;
 import akka.javasdk.http.HttpResponses;
+import io.example.application.BookingSlotEntity;
+import io.example.application.BookingSlotEntity.Command;
+import io.example.application.FlightConditionsAgent;
+import io.example.application.ParticipantSlotsView;
 import io.example.application.ParticipantSlotsView.SlotList;
+import io.example.domain.Participant;
 import io.example.domain.Participant.ParticipantType;
 import io.example.domain.Timeslot;
 
@@ -30,58 +36,59 @@ public class FlightEndpoint extends AbstractHttpEndpoint {
         this.componentClient = componentClient;
     }
 
-    // Creates a new booking. All three identified participants will
-    // be considered booked for the given timeslot, if they are all
-    // "available" at the time of booking.
     @Post("/bookings/{slotId}")
     public HttpResponse createBooking(String slotId, BookingRequest request) {
         log.info("Creating booking for slot {}: {}", slotId, request);
 
-        // Implementation here
+        if (!isFutureSlot(slotId)) {
+            throw HttpException.badRequest("slot is in the past");
+        }
 
-        // Make sure to get a flight conditions report from the AI agent and use that
-        // to decide if the booking can be created
+        var report = componentClient.forAgent()
+                .inSession(UUID.randomUUID().toString())
+                .method(FlightConditionsAgent::query)
+                .invoke(slotId);
+
+        if (Boolean.FALSE.equals(report.meetsRequirements())) {
+            throw HttpException.badRequest("flight conditions do not meet requirements");
+        }
+
+        componentClient.forEventSourcedEntity(slotId)
+                .method(BookingSlotEntity::bookSlot)
+                .invoke(new Command.BookReservation(
+                        request.studentId(), request.aircraftId(), request.instructorId(), request.bookingId()));
 
         return HttpResponses.created();
     }
 
-    // Cancels an existing booking. Note that both the slot
-    // ID and the booking ID are required.
     @Delete("/bookings/{slotId}/{bookingId}")
     public HttpResponse cancelBooking(String slotId, String bookingId) {
         log.info("Canceling booking id {}", bookingId);
 
-        // Add booking cancellation code
+        componentClient.forEventSourcedEntity(slotId)
+                .method(BookingSlotEntity::cancelBooking)
+                .invoke(bookingId);
 
         return HttpResponses.ok();
     }
 
-    // Retrieves all slots in which a given participant has the supplied status.
-    // Used to retrieve bookings and slots in which the participant is available
     @Get("/slots/{participantId}/{status}")
     public SlotList slotsByStatus(String participantId, String status) {
-
-        // Add view query
-
-        return new SlotList(Collections.emptyList());
+        return componentClient.forView()
+                .method(ParticipantSlotsView::getSlotsByParticipantAndStatus)
+                .invoke(new ParticipantSlotsView.ParticipantStatusInput(participantId, status));
     }
 
-    // Returns the internal availability state for a given slot
     @Get("/availability/{slotId}")
     public Timeslot getSlot(String slotId) {
-
-        // Add entity state request
-
-        return new Timeslot(Collections.emptySet(),
-                Collections.emptySet());
+        return componentClient.forEventSourcedEntity(slotId)
+                .method(BookingSlotEntity::getSlot)
+                .invoke();
     }
 
-    // Indicates that the supplied participant is available for booking
-    // within the indicated time slot
     @Post("/availability/{slotId}")
     public HttpResponse markAvailable(String slotId, AvailabilityRequest request) {
         ParticipantType participantType;
-
         try {
             participantType = ParticipantType.valueOf(request.participantType().trim().toUpperCase());
         } catch (IllegalArgumentException ex) {
@@ -91,12 +98,13 @@ public class FlightEndpoint extends AbstractHttpEndpoint {
 
         log.info("Marking timeslot available for entity {}", slotId);
 
-        // Add entity client to mark slot available
+        componentClient.forEventSourcedEntity(slotId)
+                .method(BookingSlotEntity::markSlotAvailable)
+                .invoke(new Command.MarkSlotAvailable(new Participant(request.participantId(), participantType)));
 
         return HttpResponses.ok();
     }
 
-    // Unmarks a slot as available for the given participant.
     @Delete("/availability/{slotId}")
     public HttpResponse unmarkAvailable(String slotId, AvailabilityRequest request) {
         ParticipantType participantType;
@@ -107,17 +115,27 @@ public class FlightEndpoint extends AbstractHttpEndpoint {
             throw HttpException.badRequest("invalid participant type");
         }
 
-        // Add codce to unmark slot as available
+        log.info("Unmarking timeslot available for entity {}", slotId);
+
+        componentClient.forEventSourcedEntity(slotId)
+                .method(BookingSlotEntity::unmarkSlotAvailable)
+                .invoke(new Command.UnmarkSlotAvailable(new Participant(request.participantId(), participantType)));
 
         return HttpResponses.ok();
     }
 
-    // Public API representation of a booking request
+    private static boolean isFutureSlot(String slotId) {
+        String[] p = slotId.split("-");
+        var slot = LocalDateTime.of(
+                Integer.parseInt(p[0]), Integer.parseInt(p[1]),
+                Integer.parseInt(p[2]), Integer.parseInt(p[3]), 0);
+        return slot.isAfter(LocalDateTime.now());
+    }
+
     public record BookingRequest(
             String studentId, String aircraftId, String instructorId, String bookingId) {
     }
 
-    // Public API representation of an availability mark/unmark request
     public record AvailabilityRequest(String participantId, String participantType) {
     }
 }
