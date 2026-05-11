@@ -63,7 +63,7 @@ public class ParticipantSlotsViewIntegrationTest extends TestKitSupport {
     }
 
     @Test
-    void canceledEvent_removedFromQuery() {
+    void canceledEvent_appearsInCanceledQuery() {
         var events = testKit.getEventSourcedEntityIncomingMessages(ParticipantSlotEntity.class);
         String entityId = "2025-12-12-10-carol-view-test";
         events.publish(
@@ -79,10 +79,17 @@ public class ParticipantSlotsViewIntegrationTest extends TestKitSupport {
         Awaitility.await()
                 .atMost(10, TimeUnit.SECONDS)
                 .untilAsserted(() -> {
-                    var result = componentClient.forView()
+                    var booked = componentClient.forView()
                             .method(ParticipantSlotsView::getSlotsByParticipantAndStatus)
                             .invoke(new ParticipantSlotsView.ParticipantStatusInput("carol-view-test", "booked"));
-                    assertThat(result.slots()).isEmpty();
+                    assertThat(booked.slots()).isEmpty();
+
+                    var canceled = componentClient.forView()
+                            .method(ParticipantSlotsView::getSlotsByParticipantAndStatus)
+                            .invoke(new ParticipantSlotsView.ParticipantStatusInput("carol-view-test", "canceled"));
+                    assertThat(canceled.slots()).hasSize(1);
+                    assertThat(canceled.slots().get(0).bookingId()).isEqualTo("booking-view-2");
+                    assertThat(canceled.slots().get(0).status()).isEqualTo("canceled");
                 });
     }
 }

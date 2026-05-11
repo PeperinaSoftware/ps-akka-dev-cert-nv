@@ -3,6 +3,7 @@ package io.example.application;
 import akka.javasdk.annotations.Component;
 import akka.javasdk.annotations.Consume;
 import akka.javasdk.annotations.Query;
+import akka.javasdk.annotations.Table;
 import akka.javasdk.view.TableUpdater;
 import akka.javasdk.view.View;
 import io.example.application.ParticipantSlotEntity.Event.Booked;
@@ -19,6 +20,7 @@ public class ParticipantSlotsView extends View {
     private static Logger logger = LoggerFactory.getLogger(ParticipantSlotsView.class);
 
     @Consume.FromEventSourcedEntity(ParticipantSlotEntity.class)
+    @Table("participant_slots")
     public static class ParticipantSlotsViewUpdater extends TableUpdater<SlotRow> {
 
         public Effect<SlotRow> onEvent(ParticipantSlotEntity.Event event) {
@@ -28,7 +30,8 @@ public class ParticipantSlotsView extends View {
                 case UnmarkedAvailable e -> effects().deleteRow();
                 case Booked e -> effects().updateRow(
                         new SlotRow(e.slotId(), e.participantId(), e.participantType().name(), e.bookingId(), "booked"));
-                case Canceled e -> effects().deleteRow();
+                case Canceled e -> effects().updateRow(
+                        new SlotRow(e.slotId(), e.participantId(), e.participantType().name(), e.bookingId(), "canceled"));
             };
         }
     }
@@ -47,12 +50,12 @@ public class ParticipantSlotsView extends View {
     public record SlotList(List<SlotRow> slots) {
     }
 
-    @Query("SELECT * AS slots FROM participant_slots_view_updater WHERE participantId = :participantId")
+    @Query("SELECT * AS slots FROM participant_slots WHERE participantId = :participantId")
     public QueryEffect<SlotList> getSlotsByParticipant(String participantId) {
         return queryResult();
     }
 
-    @Query("SELECT * AS slots FROM participant_slots_view_updater WHERE participantId = :participantId AND status = :status")
+    @Query("SELECT * AS slots FROM participant_slots WHERE participantId = :participantId AND status = :status")
     public QueryEffect<SlotList> getSlotsByParticipantAndStatus(ParticipantStatusInput input) {
         return queryResult();
     }
