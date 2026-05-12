@@ -9,7 +9,11 @@ The Flight Training Scheduler project serves as the certification test for Akka 
 * Java 21, Eclipse Adoptium recommend
 * Apache Maven version 3.9 or later
 * `curl` command-line tool
-* An API key and whatever configuration is necessary to communicate with an LLM model provider (e.g. OpenAI). Use one of our [supported models](https://doc.akka.io/java/agents.html#model). Nothing in this application should exceed free/trial limits.
+* A **Groq API key** (free). Create an account and get your key at [console.groq.com](https://console.groq.com/keys) — no credit card required. Export it before running the app:
+
+```shell
+export GROQ_API_KEY=your_key_here
+```
 
 Download the Akka CLI following the instructions [here](https://doc.akka.io/operations/cli/installation.html), and create any example project by running
 
